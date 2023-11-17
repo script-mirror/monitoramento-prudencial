@@ -1,0 +1,558 @@
+import os
+import pdb
+import json
+import shutil
+import calendar
+import datetime
+import openpyxl
+
+import pandas as pd
+import mercury as mr
+import requests as req
+
+from dateutil.relativedelta import relativedelta
+
+path_modulo = os.path.dirname(__file__)
+path_arquivos = os.path.join(path_modulo,'arquivos')
+path_modelos = os.path.join(path_arquivos,'modelos')
+path_saida = os.path.join(path_modulo,'saida')
+
+patrimonio_liquido_ajustado = {}
+patrimonio_liquido_ajustado['WXE'] = 644191682
+
+dict_agentes = {}
+dict_agentes['2214-0234'] ='BIO BARRA'
+dict_agentes['2214-0235'] ='BIO BARRA'
+dict_agentes['2214-0236'] ='BIO BARRA'
+dict_agentes['2213-0233'] ='BIO CAARAPO'
+dict_agentes['2205-0225'] ='BIO COSTA PINTO'
+dict_agentes['2210-0230'] ='BIO GASA'
+dict_agentes['2204-0224'] ='BIO JATAI'
+dict_agentes['2207-0227'] ='BIO MARACAI'
+dict_agentes['2206-0226'] ='BIO MARACAI'
+dict_agentes['2209-0229'] ='BIO MARACAI'
+dict_agentes['2212-0232'] ='BIO MARACAI'
+dict_agentes['2211-0231'] ='BIO RAFARD'
+dict_agentes['2208-0228'] ='BIO UNIVALEM'
+dict_agentes['2220-0250'] ='RAIZEN BIOGAS'
+dict_agentes['BSV2-0052'] ='RAIZEN CS VALE DO ROSARIO'
+dict_agentes['BSV2-0050'] ='RAIZEN CS VALE DO ROSARIO'
+dict_agentes['BSV2-0051'] ='RAIZEN CS VALE DO ROSARIO'
+dict_agentes['BSV3-0055'] ='RAIZEN CS COMERCIALIZADORA'
+dict_agentes['BSV1-0048'] ='RAIZEN CS LEME'
+dict_agentes['BSV2-0053'] ='RAIZEN CS MB'
+dict_agentes['BSV1-0049'] ='RAIZEN CS RIO BRILHANTE'
+dict_agentes['BSV1-0047'] ='RAIZEN CS RIO BRILHANTE'
+dict_agentes['BSV1-0046'] ='RAIZEN CS RIO BRILHANTE'
+dict_agentes['BAR2-0027'] ='RAIZEN ENERGIA'
+dict_agentes['CPO1-0058'] ='RAIZEN PARAGUACU'
+dict_agentes['2216-0245'] ='WXE'
+dict_agentes['1600-0833'] ='COSAN BIOMASSA'
+
+
+infoUnidades = None
+carteira = {}
+curvaDecide = None
+
+for path in [path_arquivos, path_modelos, path_saida]:
+	if not os.path.exists(path):
+		os.makedirs(path)
+
+def remover_ultimos_6_digitos(objeto):
+	if isinstance(objeto, int):
+		objeto = str(objeto)
+	if isinstance(objeto, str):
+		return objeto[:-6].zfill(8)
+	else:
+		return objeto
+
+def getInfoUnidades(pathInfoMercado):
+	global writer
+	infomercado = pd.ExcelFile(pathInfoMercado)
+	df_abaConsumo = infomercado.parse('003 Consumo')
+	df_consumo_carga = df_abaConsumo.loc[df_abaConsumo['Unnamed: 17'].notna()]
+	df_consumo_carga.columns = df_consumo_carga.iloc[0]
+	df_consumo_carga = df_consumo_carga.iloc[1:]
+	info_carga = df_consumo_carga[['CNPJ da Carga', 'Cód. Perfil']]
+	idx = info_carga['CNPJ da Carga'].drop_duplicates(keep='last').index
+	info_carga = info_carga.loc[idx].copy()
+	info_carga = info_carga.dropna()
+	info_carga.rename(columns={'Cód. Perfil':'cod', 'CNPJ da Carga':'CNPJ'}, inplace=True)
+	info_carga.reset_index(drop=True, inplace=True)
+
+	df_abaListaPerfis = infomercado.parse('007 Lista de Perfis')
+	df_listaPerfis = df_abaListaPerfis.loc[df_abaListaPerfis['Unnamed: 11'].notna()]
+	df_listaPerfis.columns = df_listaPerfis.iloc[0]
+	df_listaPerfis = df_listaPerfis.iloc[1:]
+	df_listaPerfis.reset_index(drop=True, inplace=True)
+	info_perfis = df_listaPerfis[['Cód. Perfil de Agente','CNPJ','Nome Empresarial do Agente','Cód. Agente','Sigla do Agente']]
+	info_perfis.rename(columns={'Cód. Perfil de Agente':'cod'}, inplace=True)
+	info_perfis = info_perfis.drop_duplicates()
+
+	informacao_completa = pd.merge(info_carga , info_perfis, on='cod', how='left', suffixes=('_carga', '_agente'))
+	informacao_completa = informacao_completa.drop('cod', axis=1)
+
+	info_perfis.rename(columns={'CNPJ':'CNPJ_agente'}, inplace=True)
+	informacao_completa = pd.concat([informacao_completa, info_perfis.drop('cod', axis=1)])
+
+	idx = informacao_completa['CNPJ_carga'].isna()
+	informacao_completa.loc[idx, 'CNPJ_carga'] = informacao_completa.loc[idx,'CNPJ_agente']
+
+	informacao_completa = informacao_completa.drop_duplicates()
+
+	return informacao_completa
+
+def getCurvaDcide(pathCurvaDcide):
+	global curvaDecide
+	curvaDecide = pd.read_excel(pathCurvaDcide, sheet_name='Divulgação', skiprows=7, usecols='O:S')
+	curvaDecide['mes_ref'] = pd.to_datetime(curvaDecide['Evento.1'], format='%Y%m%M%S')
+	curvaDecide['mes_ref'] = curvaDecide.apply(lambda row: row['mes_ref'] + pd.DateOffset(months=int(row['Mês'][-1])), axis=1)
+	curvaDecide = curvaDecide.rename(columns={'Referência.1':'Submercado', 'Fontes':'Classe_sem_CQ5', 'PLD (R$/MWh)':'curva_decid'})
+	curvaDecide = curvaDecide[['mes_ref','Submercado','Classe_sem_CQ5','curva_decid']]
+	return True
+
+def atualizarDadosContrapartes(pathInfoMercado):
+	global infoUnidades
+
+	infoUnidades = getInfoUnidades(pathInfoMercado)
+	infoUnidades.drop_duplicates(inplace=True)
+	infoUnidades.rename(columns={'CNPJ_carga':'CNPJ'}, inplace=True)
+	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ'].apply(remover_ultimos_6_digitos)
+	infoUnidades_uniques = infoUnidades.drop_duplicates(subset='CNPJ_raiz', keep='first')
+
+	path_saida = os.path.join(path_arquivos, 'informacoes_contrapartes.csv')
+	infoUnidades_uniques.to_csv(path_saida, index=False)
+	infoUnidades = infoUnidades_uniques
+
+	print(path_saida)
+
+	return True
+
+
+def carregarDadosContrapartes(path_infoContrapartes,path_infoContrapartesComplementar=None):
+	global infoUnidades
+	infoUnidades = pd.read_csv(path_infoContrapartes)
+	if path_infoContrapartesComplementar:
+		infoUnidadesComplementar = pd.read_excel(path_infoContrapartesComplementar,dtype={'CNPJ':'str'})
+		infoUnidadesComplementar['CNPJ'] = infoUnidadesComplementar['CNPJ'].str.zfill(8)
+		infoUnidadesComplementar['CNPJ_agente'].astype(float)
+		infoUnidadesComplementar.rename(columns={'CNPJ_carga':'CNPJ'}, inplace=True)
+		infoUnidadesComplementar['CNPJ_raiz'] = infoUnidadesComplementar['CNPJ'].apply(remover_ultimos_6_digitos)
+		infoUnidades = pd.concat([infoUnidades,infoUnidadesComplementar])
+	return True
+
+def carregarContratosCarteira(pathCarteira, mes_inicial, mes_final):
+	global carteira
+
+	df_carteira = pd.read_csv(pathCarteira, encoding='latin', sep=';', decimal=",", thousands='.')
+	df_carteira['Estabelecimento'] = df_carteira['Estabelecimento'].replace(dict_agentes)
+	df_carteira['mes_ref'] = pd.to_datetime(df_carteira['Ano'].astype(str) + '-' + df_carteira['Mês'].astype(str) +'-1')
+
+	estabelecimentos = df_carteira['Estabelecimento'].unique()
+
+	filtro1 = df_carteira['mes_ref'] >= mes_inicial 
+	filtro2 = df_carteira['mes_ref'] < mes_final 
+	filtro3 = ~df_carteira['Descrição do contrato'].str.contains('varejista', na=False, case=False)
+	
+	# Gabriel pediu pra retirar esse tipo de contratos
+	tipos_desconsiderar = ['CCUST', 'CGF', 'CIREC', 'ENCCTA-C', 'ENCCTA-F', 'VACR', 'VCCEAR - Q', 'VCCEAR-D', 'VCER', 'VGR', 'CACR']
+	filtro4 = ~df_carteira['Tipo'].isin(tipos_desconsiderar)
+
+	for estabelecimento in estabelecimentos:
+		filtro5 = df_carteira['Estabelecimento'] == estabelecimento
+		carteira[estabelecimento] = df_carteira[filtro1 & filtro2 & filtro3 & filtro4 & filtro5]
+
+		if estabelecimento == 'WXE':
+			carteira['WXE VAREJISTA'] = df_carteira[filtro1 & filtro2 & ~filtro3 & filtro4 & filtro5]
+
+	return True
+
+def criar_arquivos_base(data):
+	path_saida = os.path.join(path_modulo,'saida',data.strftime('%Y%m%d'))
+
+	if os.path.exists(path_saida):
+		excluir = input('A pasta ja existe, deseja excluí-la? [1-Sim, 2-Não]')
+
+		if excluir.strip() == '1':
+			shutil.rmtree(path_saida)
+
+	os.makedirs(path_saida)
+
+	path_planilhas = {}
+	for file in ['declaracao-contrapartes-base.xlsx','declaracao-portfolio-base.xlsx']:
+		pathSrc = os.path.join(path_modelos,file)
+		pathDest = os.path.join(path_saida,file.replace('-base',''))
+
+		path_planilhas[file.split('-')[1]] = pathDest
+
+		shutil.copyfile(pathSrc, pathDest)
+
+		workbook = openpyxl.load_workbook(pathDest)
+
+		for sigla_agente in set(dict_agentes.values()):
+			sheet_base = workbook['SIGLA AGENTE A']
+			sheet_A = workbook.copy_worksheet(sheet_base)
+			sheet_A.title = sigla_agente
+
+			if sigla_agente in patrimonio_liquido_ajustado:
+				sheet_A['C1'] = patrimonio_liquido_ajustado[sigla_agente]
+
+		workbook.remove(sheet_base)
+		workbook.save(pathDest)
+
+	return path_planilhas
+
+def preencher_declaracao_contrapartes(df_dados_contrapartes, path_excel, sigla_agente):
+
+	workbook = openpyxl.load_workbook(path_excel)
+
+	if sigla_agente in workbook:
+		sheet_A = workbook[sigla_agente]
+	else:
+		sheet_base = workbook['SIGLA AGENTE A']
+		sheet_A = workbook.copy_worksheet(sheet_base)
+		sheet_A.title = sigla_agente
+
+	df_dados_contrapartes = df_dados_contrapartes.reset_index()
+	for idx, row in df_dados_contrapartes.iterrows():
+		cnpj = str(int(row['CNPJ_agente'])).zfill(14)
+		sheet_A[f'B{3+idx}'] = '{}.{}.{}/{}-{}'.format(cnpj[:2], cnpj[2:5], cnpj[5:8], cnpj[8:12], cnpj[12:14])
+		# sheet_A[f'B{3+idx}'] = row['Sigla do Agente']
+		sheet_A[f'C{3+idx}'] = row['exposicao']
+		# sheet_A[f'D{3+idx}'] = row['Nome Empresarial do Agente'] #"Mensagem qualquer"
+
+	workbook.save(path_excel)
+
+
+
+alfabeto = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+index = {}
+index['SE/CO'] = 4
+index['S'] = 5
+index['NE'] = 6
+index['N'] = 7
+index['CONV'] = 8
+index['I0'] = 9
+index['I5'] = 10
+index['CQ5'] = 11
+index['I8'] = 12
+index['I1'] = 13
+index['Compra'] = 14
+index['pm_compra'] = 15
+index['Venda'] = 16
+index['pm_venda'] = 17
+index['net'] = 18
+
+
+def preencher_declaracao_portifolio(df_dados_portifolio, tabela, path_excel, sigla_agente):
+	global patrimonio_liquido_ajustado
+	workbook = openpyxl.load_workbook(path_excel)
+
+	if sigla_agente in workbook:
+		sheet_A = workbook[sigla_agente]
+	else:
+		sheet_base = workbook['SIGLA AGENTE A']
+		sheet_A = workbook.copy_worksheet(sheet_base)
+		sheet_A.title = sigla_agente
+		if sigla_agente in patrimonio_liquido_ajustado:
+			sheet_A['C1'] = patrimonio_liquido_ajustado[sigla_agente]
+
+	mes_inicio = df_dados_portifolio.keys().min()
+	# for idx, row in df_dados_portifolio.iterrows():
+	for idx in index:
+		try:
+			row = df_dados_portifolio.loc[idx]
+		except:
+			continue
+		for i_mes in range(row.shape[0]):
+			mes_ref = mes_inicio + relativedelta(months=i_mes)
+			col = alfabeto[2+i_mes]
+
+			if tabela == 'fixo':
+				linha = index[idx]
+			elif tabela == 'pld+':
+				linha = index[idx]+16
+
+			if idx not in ['pm_compra','pm_venda']:
+				num_horas_mes = calendar.monthrange(mes_ref.year, mes_ref.month)[1]*24
+				sheet_A[f'{col}{linha}'] = row.loc[mes_ref]/num_horas_mes
+			else:
+				sheet_A[f'{col}{linha}'] = row.loc[mes_ref]
+
+	workbook.save(path_excel)
+
+
+def finalizar_declaracoes(path_excels):
+
+	for planilha in path_excels:
+		workbook = openpyxl.load_workbook(path_excels[planilha])
+		sheet_base = workbook['SIGLA AGENTE A']
+		workbook.remove(sheet_base)
+		workbook.save(path_excels[planilha])
+		print(path_excels[planilha])
+
+
+
+
+def formatar_dataframe(df, colunas):
+	for col in colunas:
+		if col not in df:
+			df[col] = 0
+	return df[colunas]
+
+
+def monitoramentoPrudencial(data_ref, num_meses):
+	global infoUnidades
+	global carteira
+	global curvaDecide
+
+	# if infoUnidades == None:
+	# 	infoUnidades = carregarDadosContrapartes()
+
+	path_planilhas = criar_arquivos_base(data_ref)
+
+	meses = [data_ref + relativedelta(months=x) for x in range(num_meses)]
+
+	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].astype(str).str.zfill(8)
+	df_agentes_desconhecidos = pd.DataFrame()
+	for estabelecimento in carteira:
+		carteira_estabelecimento = carteira[estabelecimento]
+		if carteira_estabelecimento.shape[0] == 0:
+			continue
+		else:
+			carteira_estabelecimento['CNPJ'] = carteira_estabelecimento['CNPJ'].str.replace('[./-]', '', regex=True)
+			carteira_estabelecimento['CNPJ_raiz'] = carteira_estabelecimento['CNPJ'].apply(remover_ultimos_6_digitos)
+			carteira[estabelecimento] = pd.merge( carteira_estabelecimento, infoUnidades, on='CNPJ_raiz', how='left')
+			if carteira[estabelecimento]['Sigla do Agente'].isna().any():
+				f_agentes_desconhecidos = carteira[estabelecimento]['Sigla do Agente'].isna()
+				df_agentes_desconhecidos = pd.concat([df_agentes_desconhecidos, carteira[estabelecimento][f_agentes_desconhecidos][['CNPJ_x','CNPJ_agente','Contraparte','Cód. Agente','Sigla do Agente']].drop_duplicates()])
+	if df_agentes_desconhecidos.shape[0]:
+		df_agentes_desconhecidos.rename(columns={'Contraparte':'Nome Empresarial do Agente','CNPJ_x':'CNPJ'},inplace=True)
+		path_saida = os.path.join(path_arquivos, 'informacoes_contrapartes_faltantes.xlsx')
+		df_agentes_desconhecidos.to_excel(path_saida, index=False)
+		print(f'Complete as contrapartes faltantes em {path_saida} e execute novamente!')
+		print('=SEERRO(EXT.TEXTO(C2; PROCURAR("-"; C2; PROCURAR("-"; C2) + 1) + 1; NÚM.CARACT(C2) - PROCURAR("-"; C2; PROCURAR("-"; C2) + 1)); "")')
+		quit()
+
+
+	for estabelecimento in carteira:
+		print(estabelecimento)
+
+		# Varejista será considerado dentro do perfil da WXE
+		if estabelecimento == 'WXE VAREJISTA':
+			continue
+
+		carteira_estabelecimento = carteira[estabelecimento]
+		
+		if carteira_estabelecimento.shape[0] == 0:
+			continue
+
+		# carteira_estabelecimento['CNPJ'] = carteira_estabelecimento['CNPJ'].str.replace('[./-]', '', regex=True)
+		# carteira_estabelecimento['CNPJ_raiz'] = carteira_estabelecimento['CNPJ'].apply(remover_ultimos_6_digitos)
+		
+		filtro_compra = carteira_estabelecimento['Operação'] == 'Compra'
+		carteira_estabelecimento.loc[filtro_compra,'quantidade_sinal'] = carteira_estabelecimento.loc[filtro_compra, 'Qtd vigente (MWh)']
+
+		filtro_venda = carteira_estabelecimento['Operação'] == 'Venda'
+		carteira_estabelecimento.loc[filtro_venda,'quantidade_sinal'] = -1*carteira_estabelecimento.loc[filtro_venda, 'Qtd vigente (MWh)']
+
+		# infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].astype(str).str.zfill(8)
+		# carteiraFiltrada_comPerfil = pd.merge(carteira_estabelecimento , infoUnidades, on='CNPJ_raiz', how='left')
+		
+		carteira_estabelecimento['Classe_sem_CQ5'] = carteira_estabelecimento['Classe'].replace({'CQ5':'I5'})
+
+		carteira_estabelecimento['Preço Original'] = carteira_estabelecimento['Preço Original'].str.strip()
+		filtro_precoVariavel = carteira_estabelecimento['Preço Original'].str.startswith(('PLD', 'pld'), na=False)
+
+		carteira_preco_fixo = carteira_estabelecimento[~filtro_precoVariavel].copy()
+		carteira_preco_fixo['portifolio'] = 'preco_fixo'
+		carteira_preco_spread = carteira_estabelecimento[filtro_precoVariavel].copy()
+		carteira_preco_spread['portifolio'] = 'preco_variavel'
+
+
+		carteira_precoFixo = pd.merge(carteira_preco_fixo , curvaDecide, on=['mes_ref','Submercado','Classe_sem_CQ5'], how='left')
+		carteira_precoFixo['Preço Original'] = carteira_precoFixo['Preço Original'].str.replace(',','.').astype(float)
+
+		curvaDecide_somente_conv = curvaDecide[curvaDecide['Classe_sem_CQ5'] == 'CONV'].drop('Classe_sem_CQ5', axis=1)
+		carteira_precoSpread = pd.merge(carteira_preco_spread , curvaDecide_somente_conv, on=['mes_ref','Submercado'], how='left')
+		carteira_precoSpread['Preço Vigente'] = carteira_precoSpread['curva_decid'] + carteira_precoSpread['Preço Original'].str.replace(' ','').str.replace('PLD','').astype(float)
+		
+		if carteira_precoFixo.shape[0]>0 and carteira_precoSpread.shape[0]>0:
+			carteira_completa = pd.concat([carteira_precoFixo, carteira_precoSpread])
+		elif carteira_precoFixo.shape[0]>0:
+			carteira_completa = carteira_precoFixo
+		elif carteira_precoSpread.shape[0]>0:
+			carteira_completa = carteira_precoSpread
+
+		carteira_completa['exposicao'] = carteira_completa['quantidade_sinal']*(carteira_completa['curva_decid']-carteira_completa['Preço Vigente'])
+		carteira_completa['valor_operacao'] = carteira_completa['quantidade_sinal']*carteira_completa['Preço Vigente']
+		carteira_m_plus_3 = carteira_completa[carteira_completa['mes_ref'].isin(meses[:3])]
+		carteira_soma_m_plus_3 = carteira_m_plus_3.groupby(['CNPJ_agente','Nome Empresarial do Agente'])['exposicao'].sum().reset_index()
+		maiores_exposicoes = carteira_soma_m_plus_3.nlargest(5, 'exposicao')
+		preencher_declaracao_contrapartes(maiores_exposicoes[maiores_exposicoes['exposicao'] != 0], path_planilhas['contrapartes'], estabelecimento)
+		
+		filtro_precoVariavel = carteira_completa['portifolio'] == 'preco_variavel'
+
+		portifolio_submercado_fixo = carteira_completa[~filtro_precoVariavel].groupby(['Submercado','mes_ref'])['quantidade_sinal'].sum().reset_index()
+		portifolio_submercado_fixo = pd.pivot_table(portifolio_submercado_fixo, index='Submercado', columns='mes_ref', values='quantidade_sinal')
+		portifolio_submercado_fixo = formatar_dataframe(portifolio_submercado_fixo, meses)
+
+		portifolio_classe_fixo = carteira_completa[~filtro_precoVariavel].groupby(['Classe','mes_ref'])['quantidade_sinal'].sum().reset_index()
+		portifolio_classe_fixo = pd.pivot_table(portifolio_classe_fixo, index='Classe', columns='mes_ref', values='quantidade_sinal')
+		portifolio_classe_fixo = formatar_dataframe(portifolio_classe_fixo, meses)
+
+		portifolio_operacao_fixo = carteira_completa[~filtro_precoVariavel].groupby(['Operação','mes_ref'])['Qtd vigente (MWh)'].sum().reset_index()
+		portifolio_operacao_fixo = pd.pivot_table(portifolio_operacao_fixo, index='Operação', columns='mes_ref', values='Qtd vigente (MWh)')
+		portifolio_operacao_fixo = formatar_dataframe(portifolio_operacao_fixo, meses)
+
+		if 'Venda' not in portifolio_operacao_fixo.index:
+			portifolio_operacao_fixo.loc['Venda'] = 0
+		if 'Compra' not in portifolio_operacao_fixo.index:
+			portifolio_operacao_fixo.loc['Compra'] = 0
+
+		portifolio_valorTotal_fixo = carteira_completa[~filtro_precoVariavel].groupby(['Operação','mes_ref'])['valor_operacao'].sum().reset_index()
+		portifolio_valorTotal_fixo = pd.pivot_table(portifolio_valorTotal_fixo, index='Operação', columns='mes_ref', values='valor_operacao')
+
+		portifolio_precoMedio_fixo = portifolio_valorTotal_fixo/portifolio_operacao_fixo
+		portifolio_precoMedio_fixo = formatar_dataframe(portifolio_precoMedio_fixo, meses)
+
+		# Varejista inserido no agente WX
+		if estabelecimento == 'WXE':
+
+			carteira_varejista = carteira['WXE VAREJISTA']
+			carteira_varejista_fixo = carteira_varejista.groupby(['Operação','mes_ref'])['Qtd vigente (MWh)'].sum().reset_index()
+			carteira_varejista_fixo = pd.pivot_table(carteira_varejista_fixo, index='Operação', columns='mes_ref', values='Qtd vigente (MWh)')
+			carteira_varejista_fixo = formatar_dataframe(carteira_varejista_fixo, meses)
+
+			if 'Venda' not in carteira_varejista_fixo.index:
+				carteira_varejista_fixo.loc['Venda'] = carteira_varejista_fixo.loc['Compra']
+			if 'Compra' not in carteira_varejista_fixo.index:
+				carteira_varejista_fixo.loc['Compra'] = carteira_varejista_fixo.loc['Venda']
+			
+			portifolio_operacao_fixo += carteira_varejista_fixo
+
+			filtro_compra_varejista = carteira_varejista['Operação'] == 'Compra'
+			carteira_varejista.loc[filtro_compra_varejista,'quantidade_sinal'] = carteira_varejista.loc[filtro_compra_varejista, 'Qtd vigente (MWh)']
+
+			filtro_venda_varejista = carteira_varejista['Operação'] == 'Venda'
+			carteira_varejista.loc[filtro_venda_varejista,'quantidade_sinal'] = -1*carteira_varejista.loc[filtro_venda_varejista, 'Qtd vigente (MWh)']
+
+			carteira_varejista['valor_operacao'] = carteira_varejista['quantidade_sinal']*carteira_varejista['Preço Vigente']
+		
+			varejista_valorTotal_fixo = carteira_varejista.groupby(['Operação','mes_ref'])['valor_operacao'].sum().reset_index()
+			varejista_valorTotal_fixo = pd.pivot_table(varejista_valorTotal_fixo, index='Operação', columns='mes_ref', values='valor_operacao')
+
+			if 'Venda' not in varejista_valorTotal_fixo.index:
+				varejista_valorTotal_fixo.loc['Venda'] = 0
+			if 'Compra' not in varejista_valorTotal_fixo.index:
+				varejista_valorTotal_fixo.loc['Compra'] = 0
+
+			portifolio_valorTotal_fixo += varejista_valorTotal_fixo
+
+			# Mudança apenas no preco médio de venda
+			portifolio_precoMedio_fixo.loc['Venda'] = portifolio_valorTotal_fixo.loc['Venda']/portifolio_operacao_fixo.loc['Venda']
+
+		if 'Venda' not in portifolio_precoMedio_fixo.index:
+			portifolio_precoMedio_fixo.loc['Venda'] = 0
+		if 'Compra' not in portifolio_precoMedio_fixo.index:
+			portifolio_precoMedio_fixo.loc['Compra'] = 0
+
+
+		portifolio_net_fixo = (portifolio_operacao_fixo.loc['Compra']-portifolio_operacao_fixo.loc['Venda'])
+		portifolio_net_fixo.name = 'net'
+		portifolio_net_fixo = portifolio_net_fixo.to_frame().T
+
+		portifolio_fixo = pd.DataFrame()
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_submercado_fixo])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_classe_fixo])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_operacao_fixo.loc[['Compra']]])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_precoMedio_fixo.loc[['Compra']].rename(index={'Compra': 'pm_compra'})])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_operacao_fixo.loc[['Venda']]])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_precoMedio_fixo.loc[['Venda']].rename(index={'Venda': 'pm_venda'})*-1])
+		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_net_fixo])
+
+		preencher_declaracao_portifolio(portifolio_fixo.fillna(0), 'fixo', path_planilhas['portfolio'], estabelecimento)
+
+		# pdb.set_trace()
+		portifolio_submercado_pldPlus = carteira_completa[filtro_precoVariavel].groupby(['Submercado','mes_ref'])['quantidade_sinal'].sum().reset_index()
+		portifolio_submercado_pldPlus = pd.pivot_table(portifolio_submercado_pldPlus, index='Submercado', columns='mes_ref', values='quantidade_sinal').fillna(0)
+
+		if portifolio_submercado_pldPlus.shape[0] == 0:
+			continue
+
+		portifolio_classe_pldPlus = carteira_completa[filtro_precoVariavel].groupby(['Classe','mes_ref'])['quantidade_sinal'].sum().reset_index()
+		portifolio_classe_pldPlus = pd.pivot_table(portifolio_classe_pldPlus, index='Classe', columns='mes_ref', values='quantidade_sinal').fillna(0)
+
+		portifolio_classe_pldPlus.keys()
+		portifolio_operacao_pldPlus = carteira_completa[filtro_precoVariavel].groupby(['Operação','mes_ref'])['Qtd vigente (MWh)'].sum().reset_index()
+		portifolio_operacao_pldPlus = pd.pivot_table(portifolio_operacao_pldPlus, index='Operação', columns='mes_ref', values='Qtd vigente (MWh)').fillna(0)
+		portifolio_classe_pldPlus = formatar_dataframe(portifolio_classe_pldPlus, meses)
+
+		if 'Venda' not in portifolio_operacao_pldPlus.index:
+			portifolio_operacao_pldPlus.loc['Venda'] = 0
+		if 'Compra' not in portifolio_operacao_pldPlus.index:
+			portifolio_operacao_pldPlus.loc['Compra'] = 0
+
+		portifolio_valorTotal_pldPlus = carteira_completa[filtro_precoVariavel].groupby(['Operação','mes_ref'])['exposicao'].sum().reset_index()
+		portifolio_valorTotal_pldPlus = pd.pivot_table(portifolio_valorTotal_pldPlus, index='Operação', columns='mes_ref', values='exposicao')
+		portifolio_precoMedio_pldPlus = (portifolio_valorTotal_pldPlus/portifolio_operacao_pldPlus).fillna(0)
+		portifolio_precoMedio_pldPlus = formatar_dataframe(portifolio_precoMedio_pldPlus, meses)
+
+		if 'Venda' not in portifolio_precoMedio_pldPlus.index:
+			portifolio_precoMedio_pldPlus.loc['Venda'] = 0
+		if 'Compra' not in portifolio_precoMedio_pldPlus.index:
+			portifolio_precoMedio_pldPlus.loc['Compra'] = 0
+
+		
+		portifolio_net_pldPlus = (portifolio_operacao_pldPlus.loc['Compra']-portifolio_operacao_pldPlus.loc['Venda'])
+		
+		portifolio_net_pldPlus.name = 'net'
+		portifolio_net_pldPlus = portifolio_net_pldPlus.to_frame().T
+
+		portifolio_pldPlus = pd.DataFrame()
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_submercado_pldPlus])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_classe_pldPlus])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_operacao_pldPlus.loc[['Compra']]])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_precoMedio_pldPlus.loc[['Compra']].rename(index={'Compra': 'pm_compra'})*-1])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_operacao_pldPlus.loc[['Venda']]])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_precoMedio_pldPlus.loc[['Venda']].rename(index={'Venda': 'pm_venda'})])
+		portifolio_pldPlus = pd.concat([portifolio_pldPlus, portifolio_net_pldPlus])
+
+		preencher_declaracao_portifolio(portifolio_pldPlus.fillna(0), 'pld+', path_planilhas['portfolio'], estabelecimento)
+
+	for planilha in path_planilhas:
+		print(path_planilhas[planilha])
+	print("Finalizado!")
+
+	quit()
+
+
+if __name__ == '__main__':
+
+
+	# pathInfoMercado = os.path.abspath(r'C:\Users\cs341052\Downloads\InfoMercado_Dados_Individuais-ago2023.xlsx')
+	pathInfoMercado = os.path.abspath(r'C:\Users\cs341052\Downloads\InfoMercado_Dados_Individuais-set2023.xlsx')
+	# atualizarDadosContrapartes(pathInfoMercado)
+
+	pathCurvaDcide = os.path.join(path_arquivos, 'DCide 202311000 1.xlsx')
+	getCurvaDcide(pathCurvaDcide)
+
+	path_infoContrapartes = os.path.join(path_arquivos, 'informacoes_contrapartes.csv')
+	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'informacoes_contrapartes_faltantes.xlsx')
+	# carregarDadosContrapartes(path_infoContrapartes)
+	carregarDadosContrapartes(path_infoContrapartes, path_infoContrapartesFaltantes)
+
+	pathCarteira = os.path.abspath(r'C:\Users\cs341052\Downloads\Portifólio_(V2)_20231116100648286.csv')
+	mes_inicial = datetime.datetime(2023, 11, 1)
+	num_meses = 7
+	mes_final = mes_inicial + relativedelta(months=num_meses)
+	carregarContratosCarteira(pathCarteira, mes_inicial, mes_final)
+	monitoramentoPrudencial(mes_inicial, num_meses)
+
+
+
+
+
+	# monitoramentoPrudencial(data_ref, pathCarteira, pathInfoMercado)
+	# path_planilhas = criar_arquivos_base(data)
+	# preencher_declaracao_contrapartes(None, path_planilhas['contrapartes'])
