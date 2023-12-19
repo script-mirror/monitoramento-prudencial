@@ -2,6 +2,7 @@ import os
 import pdb
 import json
 import shutil
+import locale
 import calendar
 import datetime
 import openpyxl
@@ -10,8 +11,12 @@ import pandas as pd
 import mercury as mr
 import requests as req
 
+
 from dateutil.relativedelta import relativedelta
 
+locale.setlocale(locale.LC_TIME, 'pt_BR.utf8')
+
+path_home =  os.path.expanduser('~')
 path_modulo = os.path.dirname(__file__)
 path_arquivos = os.path.join(path_modulo,'arquivos')
 path_modelos = os.path.join(path_arquivos,'modelos')
@@ -35,17 +40,17 @@ dict_agentes['2212-0232'] ='BIO MARACAI'
 dict_agentes['2211-0231'] ='BIO RAFARD'
 dict_agentes['2208-0228'] ='BIO UNIVALEM'
 dict_agentes['2220-0250'] ='RAIZEN BIOGAS'
-dict_agentes['BSV2-0052'] ='RAIZEN CS VALE DO ROSARIO'
-dict_agentes['BSV2-0050'] ='RAIZEN CS VALE DO ROSARIO'
-dict_agentes['BSV2-0051'] ='RAIZEN CS VALE DO ROSARIO'
-dict_agentes['BSV3-0055'] ='RAIZEN CS COMERCIALIZADORA'
+dict_agentes['BSV2-0052'] ='RAIZEN CSP VALE DO ROSARIO'
+dict_agentes['BSV2-0050'] ='RAIZEN CSP VALE DO ROSARIO'
+dict_agentes['BSV2-0051'] ='RAIZEN CSP VALE DO ROSARIO'
+dict_agentes['BSV3-0055'] ='RAIZEN CS COM'
 dict_agentes['BSV1-0048'] ='RAIZEN CS LEME'
-dict_agentes['BSV2-0053'] ='RAIZEN CS MB'
+dict_agentes['BSV2-0053'] ='RAIZEN CSP MB'
 dict_agentes['BSV1-0049'] ='RAIZEN CS RIO BRILHANTE'
 dict_agentes['BSV1-0047'] ='RAIZEN CS RIO BRILHANTE'
 dict_agentes['BSV1-0046'] ='RAIZEN CS RIO BRILHANTE'
 dict_agentes['BAR2-0027'] ='RAIZEN ENERGIA'
-dict_agentes['CPO1-0058'] ='RAIZEN PARAGUACU'
+dict_agentes['CPO1-0058'] ='CAARAPO PR'
 dict_agentes['2216-0245'] ='WXE'
 dict_agentes['1600-0833'] ='COSAN BIOMASSA'
 
@@ -102,16 +107,16 @@ def getInfoUnidades(pathInfoMercado):
 
 	return informacao_completa
 
-def getCurvaDcide(pathCurvaDcide):
+def getCurvaDcide(pathCurvaDcide, evento):
 	global curvaDecide
 	curvaDecide = pd.read_excel(pathCurvaDcide, sheet_name='Divulgação', skiprows=7, usecols='O:S')
-	curvaDecide['mes_ref'] = pd.to_datetime(curvaDecide['Evento.1'], format='%Y%m%M%S')
+	curvaDecide['mes_ref'] = pd.to_datetime(curvaDecide['Evento.1'], format='%Y%m'+str(evento)[-3:])
 	curvaDecide['mes_ref'] = curvaDecide.apply(lambda row: row['mes_ref'] + pd.DateOffset(months=int(row['Mês'][-1])), axis=1)
 	curvaDecide = curvaDecide.rename(columns={'Referência.1':'Submercado', 'Fontes':'Classe_sem_CQ5', 'PLD (R$/MWh)':'curva_decid'})
 	curvaDecide = curvaDecide[['mes_ref','Submercado','Classe_sem_CQ5','curva_decid']]
 	return True
 
-def atualizarDadosContrapartes(pathInfoMercado):
+def atualizarDadosContrapartes(pathInfoMercado, path_mapeamento_contrapartes):
 	global infoUnidades
 
 	infoUnidades = getInfoUnidades(pathInfoMercado)
@@ -120,7 +125,7 @@ def atualizarDadosContrapartes(pathInfoMercado):
 	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ'].apply(remover_ultimos_6_digitos)
 	infoUnidades_uniques = infoUnidades.drop_duplicates(subset='CNPJ_raiz', keep='first')
 
-	path_saida = os.path.join(path_arquivos, 'informacoes_contrapartes.csv')
+	path_saida = os.path.join(path_mapeamento_contrapartes)
 	infoUnidades_uniques.to_csv(path_saida, index=False)
 	infoUnidades = infoUnidades_uniques
 
@@ -132,12 +137,15 @@ def atualizarDadosContrapartes(pathInfoMercado):
 def carregarDadosContrapartes(path_infoContrapartes,path_infoContrapartesComplementar=None):
 	global infoUnidades
 	infoUnidades = pd.read_csv(path_infoContrapartes)
-	if path_infoContrapartesComplementar:
+	if os.path.exists(path_infoContrapartesComplementar):
 		infoUnidadesComplementar = pd.read_excel(path_infoContrapartesComplementar,dtype={'CNPJ':'str'})
 		infoUnidadesComplementar['CNPJ'] = infoUnidadesComplementar['CNPJ'].str.zfill(8)
-		infoUnidadesComplementar['CNPJ_agente'].astype(float)
-		infoUnidadesComplementar.rename(columns={'CNPJ_carga':'CNPJ'}, inplace=True)
+		infoUnidadesComplementar = infoUnidadesComplementar.assign(CNPJ_agente=pd.Series([float('nan')] * len(infoUnidadesComplementar)))
+		infoUnidadesComplementar = infoUnidadesComplementar.assign(cod_agente=pd.Series([float('nan')] * len(infoUnidadesComplementar)))
+		infoUnidadesComplementar.drop('Primeiro mes',axis=1,inplace=True)
+		infoUnidadesComplementar.rename(columns={'CNPJ_carga':'CNPJ', 'cod_agente':'Cód. Agente'}, inplace=True)
 		infoUnidadesComplementar['CNPJ_raiz'] = infoUnidadesComplementar['CNPJ'].apply(remover_ultimos_6_digitos)
+		infoUnidadesComplementar.drop_duplicates(keep='first', subset='CNPJ_raiz', inplace=True)
 		infoUnidades = pd.concat([infoUnidades,infoUnidadesComplementar])
 	return True
 
@@ -167,8 +175,8 @@ def carregarContratosCarteira(pathCarteira, mes_inicial, mes_final):
 
 	return True
 
-def criar_arquivos_base(data):
-	path_saida = os.path.join(path_modulo,'saida',data.strftime('%Y%m%d'))
+def criar_arquivos_base(evento):
+	path_saida = os.path.join(path_modulo,'saida', str(evento))
 
 	if os.path.exists(path_saida):
 		excluir = input('A pasta ja existe, deseja excluí-la? [1-Sim, 2-Não]')
@@ -301,7 +309,7 @@ def formatar_dataframe(df, colunas):
 	return df[colunas]
 
 
-def monitoramentoPrudencial(data_ref, num_meses):
+def monitoramentoPrudencial(data_ref, evento, num_meses):
 	global infoUnidades
 	global carteira
 	global curvaDecide
@@ -309,13 +317,16 @@ def monitoramentoPrudencial(data_ref, num_meses):
 	# if infoUnidades == None:
 	# 	infoUnidades = carregarDadosContrapartes()
 
-	path_planilhas = criar_arquivos_base(data_ref)
+	path_planilhas = criar_arquivos_base(evento)
 
 	meses = [data_ref + relativedelta(months=x) for x in range(num_meses)]
 
 	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].astype(str).str.zfill(8)
+
 	df_agentes_desconhecidos = pd.DataFrame()
 	for estabelecimento in carteira:
+		if estabelecimento == 'WXE VAREJISTA':
+			continue
 		carteira_estabelecimento = carteira[estabelecimento]
 		if carteira_estabelecimento.shape[0] == 0:
 			continue
@@ -325,13 +336,16 @@ def monitoramentoPrudencial(data_ref, num_meses):
 			carteira[estabelecimento] = pd.merge( carteira_estabelecimento, infoUnidades, on='CNPJ_raiz', how='left')
 			if carteira[estabelecimento]['Sigla do Agente'].isna().any():
 				f_agentes_desconhecidos = carteira[estabelecimento]['Sigla do Agente'].isna()
-				df_agentes_desconhecidos = pd.concat([df_agentes_desconhecidos, carteira[estabelecimento][f_agentes_desconhecidos][['CNPJ_x','CNPJ_agente','Contraparte','Cód. Agente','Sigla do Agente']].drop_duplicates()])
+				df_tmp = carteira[estabelecimento].loc[f_agentes_desconhecidos, ['CNPJ_x', 'Contraparte', 'mes_ref']].groupby(['CNPJ_x','Contraparte'])['mes_ref'].min()
+				df_agentes_desconhecidos = pd.concat([df_agentes_desconhecidos, df_tmp.to_frame().reset_index()])
+
 	if df_agentes_desconhecidos.shape[0]:
-		df_agentes_desconhecidos.rename(columns={'Contraparte':'Nome Empresarial do Agente','CNPJ_x':'CNPJ'},inplace=True)
-		path_saida = os.path.join(path_arquivos, 'informacoes_contrapartes_faltantes.xlsx')
-		df_agentes_desconhecidos.to_excel(path_saida, index=False)
+		df_agentes_desconhecidos['Sigla do Agente'] = None
+		df_agentes_desconhecidos.rename(columns={'Contraparte':'Nome Empresarial do Agente','CNPJ_x':'CNPJ', 'mes_ref':'Primeiro mes'},inplace=True)
+		path_saida = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
+		df_agentes_desconhecidos[['CNPJ', 'Nome Empresarial do Agente', 'Sigla do Agente', 'Primeiro mes']].to_excel(path_saida, index=False)
 		print(f'Complete as contrapartes faltantes em {path_saida} e execute novamente!')
-		print('=SEERRO(EXT.TEXTO(C2; PROCURAR("-"; C2; PROCURAR("-"; C2) + 1) + 1; NÚM.CARACT(C2) - PROCURAR("-"; C2; PROCURAR("-"; C2) + 1)); "")')
+		print('=SEERRO(EXT.TEXTO(B2; PROCURAR("-"; B2; PROCURAR("-"; B2) + 1) + 1; NÚM.CARACT(B2) - PROCURAR("-"; B2; PROCURAR("-"; B2) + 1)); "")')
 		quit()
 
 
@@ -369,13 +383,12 @@ def monitoramentoPrudencial(data_ref, num_meses):
 		carteira_preco_spread = carteira_estabelecimento[filtro_precoVariavel].copy()
 		carteira_preco_spread['portifolio'] = 'preco_variavel'
 
-
 		carteira_precoFixo = pd.merge(carteira_preco_fixo , curvaDecide, on=['mes_ref','Submercado','Classe_sem_CQ5'], how='left')
 		carteira_precoFixo['Preço Original'] = carteira_precoFixo['Preço Original'].str.replace(',','.').astype(float)
 
 		curvaDecide_somente_conv = curvaDecide[curvaDecide['Classe_sem_CQ5'] == 'CONV'].drop('Classe_sem_CQ5', axis=1)
 		carteira_precoSpread = pd.merge(carteira_preco_spread , curvaDecide_somente_conv, on=['mes_ref','Submercado'], how='left')
-		carteira_precoSpread['Preço Vigente'] = carteira_precoSpread['curva_decid'] + carteira_precoSpread['Preço Original'].str.replace(' ','').str.replace('PLD','').astype(float)
+		carteira_precoSpread['Preço Vigente'] = carteira_precoSpread['curva_decid'] + carteira_precoSpread['Preço Original'].str.replace(' ','').str.replace('PLD','').str.replace(',','.').str.replace('+','').astype(float)
 		
 		if carteira_precoFixo.shape[0]>0 and carteira_precoSpread.shape[0]>0:
 			carteira_completa = pd.concat([carteira_precoFixo, carteira_precoSpread])
@@ -389,7 +402,8 @@ def monitoramentoPrudencial(data_ref, num_meses):
 		carteira_m_plus_3 = carteira_completa[carteira_completa['mes_ref'].isin(meses[:3])]
 		carteira_soma_m_plus_3 = carteira_m_plus_3.groupby(['CNPJ_agente','Nome Empresarial do Agente'])['exposicao'].sum().reset_index()
 		maiores_exposicoes = carteira_soma_m_plus_3.nlargest(5, 'exposicao')
-		preencher_declaracao_contrapartes(maiores_exposicoes[maiores_exposicoes['exposicao'] != 0], path_planilhas['contrapartes'], estabelecimento)
+		
+		preencher_declaracao_contrapartes(maiores_exposicoes[maiores_exposicoes['exposicao'] > 0], path_planilhas['contrapartes'], estabelecimento)
 		
 		filtro_precoVariavel = carteira_completa['portifolio'] == 'preco_variavel'
 
@@ -470,7 +484,6 @@ def monitoramentoPrudencial(data_ref, num_meses):
 		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_operacao_fixo.loc[['Venda']]])
 		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_precoMedio_fixo.loc[['Venda']].rename(index={'Venda': 'pm_venda'})*-1])
 		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_net_fixo])
-
 		preencher_declaracao_portifolio(portifolio_fixo.fillna(0), 'fixo', path_planilhas['portfolio'], estabelecimento)
 
 		# pdb.set_trace()
@@ -529,30 +542,29 @@ def monitoramentoPrudencial(data_ref, num_meses):
 
 if __name__ == '__main__':
 
-
-	# pathInfoMercado = os.path.abspath(r'C:\Users\cs341052\Downloads\InfoMercado_Dados_Individuais-ago2023.xlsx')
-	pathInfoMercado = os.path.abspath(r'C:\Users\cs341052\Downloads\InfoMercado_Dados_Individuais-set2023.xlsx')
-	# atualizarDadosContrapartes(pathInfoMercado)
-
-	pathCurvaDcide = os.path.join(path_arquivos, 'DCide 202311000 1.xlsx')
-	getCurvaDcide(pathCurvaDcide)
-
-	path_infoContrapartes = os.path.join(path_arquivos, 'informacoes_contrapartes.csv')
-	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'informacoes_contrapartes_faltantes.xlsx')
-	# carregarDadosContrapartes(path_infoContrapartes)
-	carregarDadosContrapartes(path_infoContrapartes, path_infoContrapartesFaltantes)
-
-	pathCarteira = os.path.abspath(r'C:\Users\cs341052\Downloads\Portifólio_(V2)_20231116100648286.csv')
-	mes_inicial = datetime.datetime(2023, 11, 1)
+	pathCarteira = os.path.abspath(r'C:\WX2TB\Documentos\fontes\outros\wx_monitoramento_prudencial\arquivos\carteiras\Portifólio_(V2)_20231214103908596_202312001.csv')
+	mes_inicial = datetime.datetime(2023, 12, 1)
 	num_meses = 7
+	evento = 202312001
 	mes_final = mes_inicial + relativedelta(months=num_meses)
+
+	# Informercado sempre 2 meses atrás
+	data_ultimo_informercado = mes_inicial - relativedelta(months=2)
+
+	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado_Dados_Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
+	path_mapeamentoContrapartes = os.path.join(path_arquivos, 'InfoMercado', f'mapeamento_contrapartes_infomercado_{data_ultimo_informercado.strftime("%b%Y")}.csv')
+	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
+	pathCurvaDcide = os.path.join(path_arquivos, 'DCide', f'DCide {evento}.xlsx')
+
+	if not os.path.exists(pathInfoMercado):
+		pathInfoMercado = input(f"Arquivo {pathInfoMercado} não encontrado, informe o caminho correto ou o ultimo o caminho do ultimo InfoMercado disponível:\n")
+
+	if not os.path.exists(path_mapeamentoContrapartes):
+		atualizarDadosContrapartes(pathInfoMercado, path_mapeamentoContrapartes)
+
+	getCurvaDcide(pathCurvaDcide, evento)
+
+	carregarDadosContrapartes(path_mapeamentoContrapartes, path_infoContrapartesFaltantes)
+
 	carregarContratosCarteira(pathCarteira, mes_inicial, mes_final)
-	monitoramentoPrudencial(mes_inicial, num_meses)
-
-
-
-
-
-	# monitoramentoPrudencial(data_ref, pathCarteira, pathInfoMercado)
-	# path_planilhas = criar_arquivos_base(data)
-	# preencher_declaracao_contrapartes(None, path_planilhas['contrapartes'])
+	monitoramentoPrudencial(mes_inicial, evento, num_meses)
