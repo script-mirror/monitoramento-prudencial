@@ -385,7 +385,7 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 
 		curvaDecide_somente_conv = curvaDecide[curvaDecide['Classe_sem_CQ5'] == 'CONV'].drop('Classe_sem_CQ5', axis=1)
 		carteira_precoSpread = pd.merge(carteira_preco_spread , curvaDecide_somente_conv, on=['mes_ref','Submercado'], how='left')
-		carteira_precoSpread['Preço Vigente'] = carteira_precoSpread['curva_decid'] + carteira_precoSpread['Preço Original'].str.replace(' ','').str.replace('PLD','').str.replace(',','.').str.replace('+','').astype(float)
+		carteira_precoSpread['Preço Vigente'] = carteira_precoSpread['curva_decid'] + carteira_precoSpread['Preço Original'].str.replace(' ','', regex=False).str.replace('PLD','', regex=False).str.replace(',','.', regex=False).str.replace('+','', regex=False).astype(float)
 		
 		if carteira_precoFixo.shape[0]>0 and carteira_precoSpread.shape[0]>0:
 			carteira_completa = pd.concat([carteira_precoFixo, carteira_precoSpread])
