@@ -539,10 +539,13 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 
 if __name__ == '__main__':
 
-	pathCarteira = os.path.abspath(r'C:\WX2TB\Documentos\fontes\outros\wx_monitoramento_prudencial\arquivos\carteiras\Portifólio_(V2)_20231214103908596_202312001.csv')
+	# Editar esses parametros
+	pathCarteira = os.path.abspath(r'C:\WX2TB\Documentos\fontes\outros\wx_monitoramento_prudencial\arquivos\carteiras\Portifólio_(V2)_20231221103814723_202312002.csv')
 	mes_inicial = datetime.datetime(2023, 12, 1)
+	evento = 202312002
+	# Não editar a partir daqui
+
 	num_meses = 7
-	evento = 202312001
 	mes_final = mes_inicial + relativedelta(months=num_meses)
 
 	# Informercado sempre 2 meses atrás
