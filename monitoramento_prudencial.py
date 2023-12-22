@@ -1,6 +1,5 @@
 import os
 import pdb
-import json
 import shutil
 import locale
 import calendar
@@ -8,8 +7,6 @@ import datetime
 import openpyxl
 
 import pandas as pd
-import mercury as mr
-import requests as req
 
 
 from dateutil.relativedelta import relativedelta
