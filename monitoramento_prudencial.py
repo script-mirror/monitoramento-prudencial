@@ -182,8 +182,9 @@ def criar_arquivos_base(evento):
 	path_saida = os.path.join(path_modulo,'saida', str(evento))
 
 	if os.path.exists(path_saida):
-		excluir = input('A pasta ja existe, deseja excluí-la? [1-Sim, 2-Não]')
+		# excluir = input('A pasta ja existe, deseja excluí-la? [1-Sim, 2-Não]')
 
+		excluir = '1'
 		if excluir.strip() == '1':
 			shutil.rmtree(path_saida)
 
@@ -489,7 +490,6 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 		portifolio_fixo = pd.concat([portifolio_fixo, portifolio_net_fixo])
 		preencher_declaracao_portifolio(portifolio_fixo.fillna(0), 'fixo', path_planilhas['portfolio'], estabelecimento)
 
-		# pdb.set_trace()
 		portifolio_submercado_pldPlus = carteira_completa[filtro_precoVariavel].groupby(['Submercado','mes_ref'])['quantidade_sinal'].sum().reset_index()
 		portifolio_submercado_pldPlus = pd.pivot_table(portifolio_submercado_pldPlus, index='Submercado', columns='mes_ref', values='quantidade_sinal').fillna(0)
 
