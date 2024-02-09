@@ -133,7 +133,8 @@ def atualizarDadosContrapartes(pathInfoMercado, path_mapeamento_contrapartes):
 
 def carregarDadosContrapartes(path_infoContrapartes,path_infoContrapartesComplementar=None):
 	global infoUnidades
-	infoUnidades = pd.read_csv(path_infoContrapartes)
+	infoUnidades = pd.read_csv(path_infoContrapartes,dtype={'CNPJ_raiz':'str'})
+	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].str.zfill(8)
 	if os.path.exists(path_infoContrapartesComplementar):
 		infoUnidadesComplementar = pd.read_excel(path_infoContrapartesComplementar,dtype={'CNPJ':'str'})
 		infoUnidadesComplementar['CNPJ'] = infoUnidadesComplementar['CNPJ'].str.zfill(8)
@@ -143,6 +144,11 @@ def carregarDadosContrapartes(path_infoContrapartes,path_infoContrapartesComplem
 		infoUnidadesComplementar.rename(columns={'CNPJ_carga':'CNPJ', 'cod_agente':'Cód. Agente'}, inplace=True)
 		infoUnidadesComplementar['CNPJ_raiz'] = infoUnidadesComplementar['CNPJ'].apply(remover_ultimos_6_digitos)
 		infoUnidadesComplementar.drop_duplicates(keep='first', subset='CNPJ_raiz', inplace=True)
+		
+		lista_cnpjraiz_complementar = infoUnidadesComplementar['CNPJ_raiz'].to_list()
+		f1 = infoUnidades['CNPJ_raiz'].isin(lista_cnpjraiz_complementar)
+		infoUnidades.drop(infoUnidades[f1].index, inplace=True)
+
 		infoUnidades = pd.concat([infoUnidades,infoUnidadesComplementar])
 	return True
 
