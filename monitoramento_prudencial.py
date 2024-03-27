@@ -5,6 +5,7 @@ import locale
 import calendar
 import datetime
 import openpyxl
+import shutil
 
 import pandas as pd
 
@@ -16,11 +17,20 @@ locale.setlocale(locale.LC_TIME, 'pt_BR.utf8')
 path_home =  os.path.expanduser('~')
 path_modulo = os.path.dirname(__file__)
 path_arquivos = os.path.join(path_modulo,'arquivos')
-path_modelos = os.path.join(path_arquivos,'modelos')
+path_modelos = os.path.join(path_arquivos,'Modelos')
+path_carteiras = os.path.join(path_arquivos,'Carteiras')
 path_saida = os.path.join(path_modulo,'saida')
 
+# C:\Users\cs341052\MinhaTI\Monitoramento Prudencial CCEE - Documentos\Repositório Declarações
+repositorio_sharepoint = os.path.join(path_home, "MinhaTI", "Monitoramento Prudencial CCEE - Documentos", "Repositório Declarações")
+
+global pathCarteira
+global pathCurvaDcide
+
+
 patrimonio_liquido_ajustado = {}
-patrimonio_liquido_ajustado['WXE'] = 644191682
+# patrimonio_liquido_ajustado['WXE'] = 644191682
+patrimonio_liquido_ajustado['WXE'] = 524191682 # atualizado tirando DUNAMIS
 
 dict_agentes = {}
 dict_agentes['2214-0234'] ='BIO BARRA'
@@ -314,6 +324,28 @@ def formatar_dataframe(df, colunas):
 
 
 def monitoramentoPrudencial(data_ref, evento, num_meses):
+	"""
+	The `monitoramentoPrudencial` function performs data processing and analysis
+	on a given portfolio over a specified number of months, identifying unknown
+	counterparties and generating output files for further review.
+	
+	:param data_ref: `data_ref` is the reference date for the monitoring process.
+	It is a date in the format of YYYY-MM-DD from which the monitoring will start
+	:param evento: The `evento` parameter in the `monitoramentoPrudencial`
+	function is used to specify the type of event or operation being monitored. It
+	could be a financial transaction, market activity, or any other relevant event
+	that needs to be tracked and analyzed for prudential purposes. This parameter
+	helps in
+	:param num_meses: The `num_meses` parameter in the `monitoramentoPrudencial`
+	function represents the number of months to consider for monitoring. This
+	parameter determines the time frame for which the monitoring and analysis will
+	be conducted. It specifies how many months of data should be included in the
+	analysis starting from the `
+	"""
+ 
+	global pathCarteira
+	global pathCurvaDcide
+
 	global infoUnidades
 	global carteira
 	global curvaDecide
@@ -539,29 +571,60 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 	for planilha in path_planilhas:
 		print(path_planilhas[planilha])
 	print("Finalizado!")
+ 
+	# Copia dos arquivos para o sharepoint
+	path_evento_sharepoint = os.path.join(repositorio_sharepoint, str(evento))
+	if not os.path.exists(path_evento_sharepoint):
+		os.makedirs(path_evento_sharepoint)
 
-	quit()
+	path_evento_outros_sharepoint =  os.path.join(path_evento_sharepoint, "dados", "outros")
+	if not os.path.exists(path_evento_outros_sharepoint):
+		os.makedirs(path_evento_outros_sharepoint)
+
+	for key in path_planilhas:
+		src = path_planilhas[key]
+		nome_arquivo = os.path.basename(src)
+		dst = os.path.join(path_evento_sharepoint, nome_arquivo)
+		flag_copiar = True
+		if os.path.exists(dst):
+			flag_copiar = int(input("O arquivo ja existe no sharepoint, deseja substituir: [1:sim, 0: Não]\n"))
+		if flag_copiar:
+			shutil.copyfile(src, dst)
+
+	for src in [pathCarteira, pathCurvaDcide]:
+		nome_arquivo = os.path.basename(src)
+		dst = os.path.join(path_evento_outros_sharepoint, nome_arquivo)
+		flag_copiar = True
+		if os.path.exists(dst):
+			flag_copiar = int(input("O arquivo ja existe no sharepoint, deseja substituir: [1:sim, 0: Não]\n"))
+		if flag_copiar:
+			shutil.copyfile(src, dst)
+
 
 
 if __name__ == '__main__':
 
 	# Editar esses parametros
-	pathCarteira = os.path.abspath(r'C:\WX2TB\Documentos\fontes\outros\wx_monitoramento_prudencial\arquivos\carteiras\Portifólio_(V2)_20231221103814723_202312002.csv')
-	mes_inicial = datetime.datetime(2023, 12, 1)
-	evento = 202312002
+	nome_carteira = r'Portifólio_(V2)_20240327142724439_202403003.csv'
+	evento = 202403003
 	# Não editar a partir daqui
 
+	ano_ref = int(str(evento)[:4])
+	mes_ref = int(str(evento)[4:6])
+	mes_inicial = datetime.datetime(ano_ref, mes_ref, 1)
+	
 	num_meses = 7
 	mes_final = mes_inicial + relativedelta(months=num_meses)
 
 	# Informercado sempre 2 meses atrás
 	data_ultimo_informercado = mes_inicial - relativedelta(months=2)
 
-	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado_Dados_Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
+	pathCarteira = os.path.join(path_carteiras, nome_carteira)
+	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado Dados Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
 	path_mapeamentoContrapartes = os.path.join(path_arquivos, 'InfoMercado', f'mapeamento_contrapartes_infomercado_{data_ultimo_informercado.strftime("%b%Y")}.csv')
 	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
 	pathCurvaDcide = os.path.join(path_arquivos, 'DCide', f'DCide {evento}.xlsx')
-
+  
 	if not os.path.exists(pathInfoMercado):
 		pathInfoMercado = input(f"Arquivo {pathInfoMercado} não encontrado, informe o caminho correto ou o ultimo o caminho do ultimo InfoMercado disponível:\n")
 
