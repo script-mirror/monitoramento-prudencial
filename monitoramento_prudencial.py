@@ -621,7 +621,7 @@ if __name__ == '__main__':
 	data_ultimo_informercado = mes_inicial - relativedelta(months=2)
 
 	pathCarteira = os.path.join(path_carteiras, nome_carteira)
-	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado Dados Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
+	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado_Dados_Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
 	path_mapeamentoContrapartes = os.path.join(path_arquivos, 'InfoMercado', f'mapeamento_contrapartes_infomercado_{data_ultimo_informercado.strftime("%b%Y")}.csv')
 	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
 	pathCurvaDcide = os.path.join(path_arquivos, 'DCide', f'DCide {evento}.xlsx')
