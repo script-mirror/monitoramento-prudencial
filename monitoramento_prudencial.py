@@ -420,7 +420,8 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 		carteira_preco_spread['portifolio'] = 'preco_variavel'
 
 		carteira_precoFixo = pd.merge(carteira_preco_fixo , curvaDecide, on=['mes_ref','Submercado','Classe_sem_CQ5'], how='left')
-		carteira_precoFixo['Preço Original'] = carteira_precoFixo['Preço Original'].str.replace(',','.').astype(float)
+		
+		carteira_precoFixo['Preço Original'] = carteira_precoFixo['Preço Original'].str.replace('.','').str.replace(',','.').astype(float)
 
 		curvaDecide_somente_conv = curvaDecide[curvaDecide['Classe_sem_CQ5'] == 'CONV'].drop('Classe_sem_CQ5', axis=1)
 		carteira_precoSpread = pd.merge(carteira_preco_spread , curvaDecide_somente_conv, on=['mes_ref','Submercado'], how='left')
