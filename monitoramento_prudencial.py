@@ -21,8 +21,12 @@ path_modelos = os.path.join(path_arquivos,'Modelos')
 path_carteiras = os.path.join(path_arquivos,'Carteiras')
 path_saida = os.path.join(path_modulo,'saida')
 
+
+from services.api_info_mercado_ccee import get_info_carga, get_info_perfil
+
+
 # C:\Users\cs341052\MinhaTI\Monitoramento Prudencial CCEE - Documentos\Repositório Declarações
-repositorio_sharepoint = os.path.join(path_home, "MinhaTI", "Monitoramento Prudencial CCEE - Documentos", "Repositório Declarações")
+REPOSITORIO_SHAREPOINT = os.path.join(path_home, "MinhaTI", "Monitoramento Prudencial CCEE - Documentos", "Repositório Declarações")
 
 global pathCarteira
 global pathCurvaDcide
@@ -78,27 +82,25 @@ def remover_ultimos_6_digitos(objeto):
 	else:
 		return objeto
 
-def getInfoUnidades(pathInfoMercado):
-	global writer
-	infomercado = pd.ExcelFile(pathInfoMercado)
-	df_abaConsumo = infomercado.parse('003 Consumo')
-	df_consumo_carga = df_abaConsumo.loc[df_abaConsumo['Unnamed: 17'].notna()]
-	df_consumo_carga.columns = df_consumo_carga.iloc[0]
-	df_consumo_carga = df_consumo_carga.iloc[1:]
-	info_carga = df_consumo_carga[['CNPJ da Carga', 'Cód. Perfil']]
-	idx = info_carga['CNPJ da Carga'].drop_duplicates(keep='last').index
+
+
+def getInfoUnidades():
+
+	info_carga = get_info_carga()
+
+	info_carga = info_carga[['CNPJ_CARGA', 'COD_PERF_AGENTE']]
+	info_carga.columns = ['CNPJ','cod']
+	info_carga['cod'] = info_carga['cod'].astype(int)
+	idx = info_carga['CNPJ'].drop_duplicates(keep='last').index
 	info_carga = info_carga.loc[idx].copy()
 	info_carga = info_carga.dropna()
-	info_carga.rename(columns={'Cód. Perfil':'cod', 'CNPJ da Carga':'CNPJ'}, inplace=True)
 	info_carga.reset_index(drop=True, inplace=True)
 
-	df_abaListaPerfis = infomercado.parse('007 Lista de Perfis')
-	df_listaPerfis = df_abaListaPerfis.loc[df_abaListaPerfis['Unnamed: 11'].notna()]
-	df_listaPerfis.columns = df_listaPerfis.iloc[0]
-	df_listaPerfis = df_listaPerfis.iloc[1:]
-	df_listaPerfis.reset_index(drop=True, inplace=True)
-	info_perfis = df_listaPerfis[['Cód. Perfil de Agente','CNPJ','Nome Empresarial do Agente','Cód. Agente','Sigla do Agente']]
-	info_perfis.rename(columns={'Cód. Perfil de Agente':'cod'}, inplace=True)
+	info_perfis = get_info_perfil()
+
+	info_perfis = info_perfis[['COD_PERF_AGENTE','CNPJ','NOME_EMPRESARIAL','COD_AGENTE','SIGLA_AGENTE']]
+	info_perfis.columns = ['cod','CNPJ','Nome Empresarial do Agente','Cód. Agente','Sigla do Agente']
+	info_perfis['cod'] = info_perfis['cod'].astype(int)
 	info_perfis = info_perfis.drop_duplicates()
 
 	informacao_completa = pd.merge(info_carga , info_perfis, on='cod', how='left', suffixes=('_carga', '_agente'))
@@ -123,10 +125,11 @@ def getCurvaDcide(pathCurvaDcide, evento):
 	curvaDecide = curvaDecide[['mes_ref','Submercado','Classe_sem_CQ5','curva_decid']]
 	return True
 
-def atualizarDadosContrapartes(pathInfoMercado, path_mapeamento_contrapartes):
+def atualizarDadosContrapartes(path_mapeamento_contrapartes):
 	global infoUnidades
 
-	infoUnidades = getInfoUnidades(pathInfoMercado)
+
+	infoUnidades = getInfoUnidades()
 	infoUnidades.drop_duplicates(inplace=True)
 	infoUnidades.rename(columns={'CNPJ_carga':'CNPJ'}, inplace=True)
 	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ'].apply(remover_ultimos_6_digitos)
@@ -145,6 +148,7 @@ def carregarDadosContrapartes(path_infoContrapartes,path_infoContrapartesComplem
 	global infoUnidades
 	infoUnidades = pd.read_csv(path_infoContrapartes,dtype={'CNPJ_raiz':'str'})
 	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].str.zfill(8)
+
 	if os.path.exists(path_infoContrapartesComplementar):
 		infoUnidadesComplementar = pd.read_excel(path_infoContrapartesComplementar,dtype={'CNPJ':'str'})
 		infoUnidadesComplementar['CNPJ'] = infoUnidadesComplementar['CNPJ'].str.zfill(8)
@@ -350,14 +354,16 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 	global carteira
 	global curvaDecide
 
-	# if infoUnidades == None:
-	# 	infoUnidades = carregarDadosContrapartes()
-
 	path_planilhas = criar_arquivos_base(evento)
 
 	meses = [data_ref + relativedelta(months=x) for x in range(num_meses)]
 
 	infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].astype(str).str.zfill(8)
+
+	#FACO ISSO PQ O CNPJ ESTA COMO O DA FILIAL DA ELETROBRAS e NAO a ELETROBRAS em si
+	infoUnidades['CNPJ'] = infoUnidades['CNPJ'].replace(1180000207,1180000126)
+	infoUnidades['CNPJ_agente'] = infoUnidades['CNPJ_agente'].replace(float('1180000207'),float(1180000126)) 
+
 
 	df_agentes_desconhecidos = pd.DataFrame()
 	for estabelecimento in carteira:
@@ -397,18 +403,11 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 		if carteira_estabelecimento.shape[0] == 0:
 			continue
 
-		# carteira_estabelecimento['CNPJ'] = carteira_estabelecimento['CNPJ'].str.replace('[./-]', '', regex=True)
-		# carteira_estabelecimento['CNPJ_raiz'] = carteira_estabelecimento['CNPJ'].apply(remover_ultimos_6_digitos)
-		
 		filtro_compra = carteira_estabelecimento['Operação'] == 'Compra'
 		carteira_estabelecimento.loc[filtro_compra,'quantidade_sinal'] = carteira_estabelecimento.loc[filtro_compra, 'Qtd vigente (MWh)']
 
 		filtro_venda = carteira_estabelecimento['Operação'] == 'Venda'
 		carteira_estabelecimento.loc[filtro_venda,'quantidade_sinal'] = -1*carteira_estabelecimento.loc[filtro_venda, 'Qtd vigente (MWh)']
-
-		# infoUnidades['CNPJ_raiz'] = infoUnidades['CNPJ_raiz'].astype(str).str.zfill(8)
-		# carteiraFiltrada_comPerfil = pd.merge(carteira_estabelecimento , infoUnidades, on='CNPJ_raiz', how='left')
-		
 		carteira_estabelecimento['Classe_sem_CQ5'] = carteira_estabelecimento['Classe'].replace({'CQ5':'I5'})
 
 		carteira_estabelecimento['Preço Original'] = carteira_estabelecimento['Preço Original'].str.strip()
@@ -571,10 +570,13 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 
 	for planilha in path_planilhas:
 		print(path_planilhas[planilha])
+
 	print("Finalizado!")
+
  
 	# Copia dos arquivos para o sharepoint
-	path_evento_sharepoint = os.path.join(repositorio_sharepoint, str(evento))
+	path_evento_sharepoint = os.path.join(REPOSITORIO_SHAREPOINT, str(evento))
+	print(path_evento_sharepoint)
 	if not os.path.exists(path_evento_sharepoint):
 		os.makedirs(path_evento_sharepoint)
 
@@ -606,8 +608,8 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 if __name__ == '__main__':
 
 	# Editar esses parametros
-	nome_carteira = r'Portifólio_(V2)_20240327142724439_202403003.csv'
-	evento = 202403003
+	nome_carteira = r'Portifólio_(V2)_20250102103738712.csv'
+	evento = 202412003
 	# Não editar a partir daqui
 
 	ano_ref = int(str(evento)[:4])
@@ -618,19 +620,16 @@ if __name__ == '__main__':
 	mes_final = mes_inicial + relativedelta(months=num_meses)
 
 	# Informercado sempre 2 meses atrás
-	data_ultimo_informercado = mes_inicial - relativedelta(months=2)
+	data_ultimo_informercado = mes_inicial - relativedelta(months=6)
 
 	pathCarteira = os.path.join(path_carteiras, nome_carteira)
-	pathInfoMercado = os.path.join(path_arquivos, 'InfoMercado', f'InfoMercado_Dados_Individuais-{data_ultimo_informercado.strftime("%b%Y")}.xlsx')
 	path_mapeamentoContrapartes = os.path.join(path_arquivos, 'InfoMercado', f'mapeamento_contrapartes_infomercado_{data_ultimo_informercado.strftime("%b%Y")}.csv')
 	path_infoContrapartesFaltantes = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
 	pathCurvaDcide = os.path.join(path_arquivos, 'DCide', f'DCide {evento}.xlsx')
   
-	if not os.path.exists(pathInfoMercado):
-		pathInfoMercado = input(f"Arquivo {pathInfoMercado} não encontrado, informe o caminho correto ou o ultimo o caminho do ultimo InfoMercado disponível:\n")
 
 	if not os.path.exists(path_mapeamentoContrapartes):
-		atualizarDadosContrapartes(pathInfoMercado, path_mapeamentoContrapartes)
+		atualizarDadosContrapartes(path_mapeamentoContrapartes)
 
 	getCurvaDcide(pathCurvaDcide, evento)
 
