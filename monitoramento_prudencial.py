@@ -385,9 +385,10 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 		df_agentes_desconhecidos['Sigla do Agente'] = None
 		df_agentes_desconhecidos.rename(columns={'Contraparte':'Nome Empresarial do Agente','CNPJ_x':'CNPJ', 'mes_ref':'Primeiro mes'},inplace=True)
 		path_saida = os.path.join(path_arquivos, 'InfoMercado', f'contrapartes_faltantes_{evento}.xlsx')
+		df_agentes_desconhecidos['Sigla do Agente'] = df_agentes_desconhecidos['CNPJ'].apply(lambda x: x.split('-')[-1] if '-' in x else '')
 		df_agentes_desconhecidos[['CNPJ', 'Nome Empresarial do Agente', 'Sigla do Agente', 'Primeiro mes']].to_excel(path_saida, index=False)
-		print(f'Complete as contrapartes faltantes em {path_saida} e execute novamente!')
-		print('=SEERRO(EXT.TEXTO(B2; PROCURAR("-"; B2; PROCURAR("-"; B2) + 1) + 1; NÚM.CARACT(B2) - PROCURAR("-"; B2; PROCURAR("-"; B2) + 1)); "")')
+		print(f'execute novamente!')
+		### print('=SEERRO(EXT.TEXTO(B2; PROCURAR("-"; B2; PROCURAR("-"; B2) + 1) + 1; NÚM.CARACT(B2) - PROCURAR("-"; B2; PROCURAR("-"; B2) + 1)); "")')
 		quit()
 
 
