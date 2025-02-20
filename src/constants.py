@@ -3,7 +3,7 @@ import os
 #VARIAVEIS GLOBAIS DE PATH
 PATH_DIR_APP = os.path.dirname(os.path.dirname(__file__))
 PATH_ARQUIVOS = os.path.join(PATH_DIR_APP,'arquivos')
-PATH_TEMPLATE_DECLARACOES = os.path.join(PATH_DIR_APP,'arquivos','Modelos')
+PATH_TEMPLATE_DECLARACOES = os.path.join(PATH_DIR_APP,'arquivos','modelos')
 PATH_CARTEIRAS = os.path.join(PATH_DIR_APP,'arquivos','Carteiras')
 PATH_DCIDE = os.path.join(PATH_DIR_APP,'arquivos','DCide')
 PATH_INFO_MERCADO = os.path.join(PATH_DIR_APP,'arquivos','InfoMercado')
