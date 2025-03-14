@@ -609,8 +609,8 @@ def monitoramentoPrudencial(data_ref, evento, num_meses):
 if __name__ == '__main__':
 
     # Editar esses parametros
-    nome_carteira = r'Portifólio_(V2)_20250213154728757.csv'
-    evento = 202501005
+    nome_carteira = r'Portifólio_(V2)_20250220104546244.csv'
+    evento = 202502001
     # Não editar a partir daqui
 
     ano_ref = int(str(evento)[:4])

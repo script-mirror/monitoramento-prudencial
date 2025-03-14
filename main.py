@@ -10,6 +10,7 @@ from src.ccee import agentes_ccee
 from src.carteira import carteira_glorian 
 from src.carteira import dcide 
 from src import declaracoes as planilha_declaracao
+from monitoramento_prudencial import get_latest_carteira_file, get_latest_event
 
 from src.constants import PATH_DCIDE, PATH_CARTEIRAS, REPOSITORIO_SHAREPOINT,PATH_INFO_MERCADO
 
@@ -114,9 +115,22 @@ def monitoramentoPrudencial(data_ref, evento, num_meses,info_unidades, carteira,
 
 if __name__ == '__main__':
 
-    # Editar esses parametros
-    nome_carteira = r'Portifólio_(V2)_20250213154728757.csv'
-    evento = 202501005
+    # Automatically find the latest file and event
+    try:
+        nome_carteira = get_latest_carteira_file()
+        evento = get_latest_event()
+        logging.info(f"Using latest portfolio file: {nome_carteira}")
+        logging.info(f"Using event number: {evento}")
+        
+        # Uncomment to override automatic selection:
+        # nome_carteira = r'Portifólio_(V2)_20250307095114179.csv'
+        # evento = 202502003
+    except Exception as e:
+        logging.error(f"Error finding latest file or event: {e}")
+        # Fallback to default values
+        nome_carteira = r'Portifólio_(V2)_20250307095114179.csv'
+        evento = 202502003
+        logging.warning("Using default values instead")
 
     # Não editar a partir daqui
     ano_ref = int(str(evento)[:4])
@@ -155,8 +169,8 @@ if __name__ == '__main__':
         curvaDecide
         )
 
-    # copiar_para_sharepoint(
-    #     evento = evento,
-    #     paths_declaracoes = path_planilhas,
-    #     paths_outros = [pathCarteira,pathCurvaDcide],
-    #     )
+    copiar_para_sharepoint(
+        evento = evento,
+        paths_declaracoes = path_planilhas,
+        paths_outros = [pathCarteira,pathCurvaDcide],
+        )
