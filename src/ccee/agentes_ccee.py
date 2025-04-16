@@ -5,6 +5,14 @@ from src.ccee import service as api_info_mercado_ccee
 from src.constants import PATH_INFO_MERCADO
 from src import utils
 
+logging.basicConfig(level=logging.INFO,
+                    format='%(levelname)s:\t%(asctime)s\t %(name)s.py:%(lineno)d\t %(message)s',
+                    datefmt='%Y-%m-%d %H:%M:%S',
+                    handlers=[
+                        logging.StreamHandler()
+                    ])
+logger = logging.getLogger(__name__)
+
 def get_info_unidades()->pd.DataFrame:
 
     info_carga = api_info_mercado_ccee.get_info_carga()
@@ -66,8 +74,8 @@ def check_agentes_desconhecidos(carteira: pd.DataFrame,info_unidades: pd.DataFra
         df_agentes_desconhecidos['Sigla do Agente'] = df_agentes_desconhecidos['Nome Empresarial do Agente'].apply(lambda x: x.split('-')[-1] if '-' in x else '') 
         df_agentes_desconhecidos[['CNPJ', 'Nome Empresarial do Agente', 'Sigla do Agente', 'Primeiro mes']].to_excel(path_saida, index=False)
 
-        logging.info(f'Um arquivo auxiliar para contrapartes faltantes foi criado.')
-        logging.info(f'Execute o script novamente!')
+        logger.info(f'Um arquivo auxiliar para contrapartes faltantes foi criado.')
+        logger.info(f'Execute o script novamente!')
 
         quit()
     
@@ -75,7 +83,7 @@ def check_agentes_desconhecidos(carteira: pd.DataFrame,info_unidades: pd.DataFra
 
 def carregarDadosContrapartes(path_infoContrapartesComplementar:str) -> pd.DataFrame:
 
-    logging.info('Carregando informações de contrapartes...')
+    logger.info('Carregando informações de contrapartes...')
 
 
     info_unidades = get_info_unidades()
