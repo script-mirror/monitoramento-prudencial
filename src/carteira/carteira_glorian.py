@@ -1,12 +1,20 @@
 import os
 import logging
 import pandas as pd
+import pdb
 from src.constants import AGENTES_MAPPING
 
+logging.basicConfig(level=logging.INFO,
+                    format='%(levelname)s:\t%(asctime)s\t %(name)s.py:%(lineno)d\t %(message)s',
+                    datefmt='%Y-%m-%d %H:%M:%S',
+                    handlers=[
+                        logging.StreamHandler()
+                    ])
+logger = logging.getLogger(__name__)
 
 def carregarContratosCarteira(pathCarteira, mes_inicial, mes_final):
 
-    logging.info('Carregando contratos da carteira...')
+    logger.info('Carregando contratos da carteira...')
     carteira = {}
 
     df_carteira = pd.read_csv(pathCarteira, encoding='latin', sep=';', decimal=",", thousands='.',low_memory=False)
