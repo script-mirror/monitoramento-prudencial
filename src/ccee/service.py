@@ -14,7 +14,7 @@ def get_data(resource_id, limit=32000, init_offset=0):
         
         response = requests.get(url)
         if response.status_code != 200:
-            print(f"Erro ao buscar dados: {response.status_code}")
+            print(f"Erro ao buscar dados: {response.status_code}, {response.text}")
             break
         
         records = response.json().get('result', {}).get('records', [])
