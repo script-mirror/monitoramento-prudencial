@@ -75,7 +75,9 @@ def check_agentes_desconhecidos(carteira: pd.DataFrame,info_unidades: pd.DataFra
         df_agentes_desconhecidos[['CNPJ', 'Nome Empresarial do Agente', 'Sigla do Agente', 'Primeiro mes']].to_excel(path_saida, index=False)
 
         logger.info(f'Um arquivo auxiliar para contrapartes faltantes foi criado.')
-        logger.info(f'Execute o script novamente!')
+        logger.info('=' * 60)
+        logger.info('\033[1;32mATENÇÃO: Execute o script novamente!\033[0m')
+        logger.info('=' * 60)
 
         quit()
     
